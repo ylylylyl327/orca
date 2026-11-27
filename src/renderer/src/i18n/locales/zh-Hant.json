@@ -24846,6 +24846,13 @@
         "accounts": "帳戶"
       },
       "windowsChanged": "主機的預設帳戶已變更。請選擇已儲存的帳戶以重新套用。",
+      "chatAccountChanged": "帳戶已變更",
+      "chatGoogleAccount": "聊天使用的 Google 帳戶",
+      "googleAccounts": "Google 帳戶",
+      "identityUnavailable": "無法辨識帳戶身分",
+      "shortAccountLabel": "帳戶 {{id}}",
+      "switchGoogleFailed": "無法切換 Antigravity 帳戶。",
+      "switchGoogleRestarts": "切換帳戶會重新啟動此主機上的 Antigravity 聊天，並中斷正在產生的回覆。",
       "authMethod": "登入方式",
       "personal": "Google 帳戶",
       "enterprise": "Gemini Enterprise",

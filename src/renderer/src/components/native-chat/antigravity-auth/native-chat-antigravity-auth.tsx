@@ -19,7 +19,10 @@ import {
   DialogTitle
 } from '@/components/ui/dialog'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import { callAntigravityChatAuthConfig } from '@/runtime/provider-accounts/sign-in/runtime-antigravity-accounts-client'
+import {
+  callAntigravityAccounts,
+  callAntigravityChatAuthConfig
+} from '@/runtime/provider-accounts/sign-in/runtime-antigravity-accounts-client'
 import {
   readAntigravityChatAuthDetection,
   refreshAntigravityChatAuthDetection,
@@ -62,7 +65,8 @@ export type NativeChatAntigravityAuth = NativeChatAntigravityAuthTarget & {
   /** The host takes the Gemini API key and gcloud methods. */
   keyAndAdc: boolean
   /** The method being applied; every switch control waits while one is. */
-  switching: Method | null
+  switching: Method | 'google-account' | null
+  selectGoogleAccount?: (id: string) => void
   switchTo: (method: AntigravitySwitchableMethod) => void
   signInWithGoogle: () => void
   openSettings: () => void
@@ -127,6 +131,23 @@ async function applyAntigravityChatAuthMethod(
   void refreshAntigravityChatAuthDetection(target, { force: true })
 }
 
+async function selectAntigravityGoogleAccount(
+  owner: RuntimeClientTarget,
+  id: string,
+  t: Translate
+): Promise<void> {
+  try {
+    await callAntigravityAccounts(owner, { runtime: 'host' }, 'Select', id)
+  } catch (error) {
+    toast.error(
+      error instanceof Error
+        ? error.message
+        : t('accounts.antigravity.switchGoogleFailed', 'Could not switch the Antigravity account.')
+    )
+  }
+  await refreshAntigravityChatAuthDetection(owner, { force: true })
+}
+
 /** Offers detections on the chat's host; null keeps every surface quiet (other agents). */
 export function NativeChatAntigravityAuthProvider({
   target,
@@ -158,9 +179,24 @@ export function NativeChatAntigravityAuthProvider({
       host,
       ANTIGRAVITY_CHAT_KEY_AND_ADC_AUTH_RUNTIME_CAPABILITY
     ) === 'supported'
-  const [switching, setSwitching] = useState<Method | null>(null)
+  const [switching, setSwitching] = useState<Method | 'google-account' | null>(null)
   const [confirming, setConfirming] = useState<AntigravitySwitchableMethod | null>(null)
   const busy = useRef(false)
+
+  const selectGoogleAccount = useCallback(
+    (owner: RuntimeClientTarget, id: string) => {
+      if (busy.current) {
+        return
+      }
+      busy.current = true
+      setSwitching('google-account')
+      void selectAntigravityGoogleAccount(owner, id, t).finally(() => {
+        setSwitching(null)
+        busy.current = false
+      })
+    },
+    [t]
+  )
 
   const apply = useCallback(
     (target: RuntimeClientTarget, action: AuthAction): Promise<void> => {
@@ -182,7 +218,7 @@ export function NativeChatAntigravityAuthProvider({
   )
 
   // A switch restarts the host's running chats, so re-read first: a chat may have started since
-  // mount. An unanswered read can't rule chats out, so it asks too. Signing agy in restarts none.
+  // mount. An unanswered read can't rule chats out, so it asks too.
   const decide = useCallback(
     async (target: RuntimeClientTarget, action: AuthAction): Promise<void> => {
       if (busy.current) {
@@ -235,6 +271,7 @@ export function NativeChatAntigravityAuthProvider({
       detection,
       keyAndAdc,
       switching,
+      selectGoogleAccount: (id) => void selectGoogleAccount(host, id),
       switchTo: (method) => void decide(host, method),
       // Without a detection (older host, first read out) the saved method is unknown: only sign in.
       signInWithGoogle: () =>
@@ -247,7 +284,17 @@ export function NativeChatAntigravityAuthProvider({
       openSettings: () => openAntigravitySignInSettings(host),
       refresh: () => void refreshAntigravityChatAuthDetection(host, { force: true })
     }
-  }, [host, agy, managedVersion, ownLogin, detection, keyAndAdc, switching, decide])
+  }, [
+    host,
+    agy,
+    managedVersion,
+    ownLogin,
+    detection,
+    keyAndAdc,
+    switching,
+    decide,
+    selectGoogleAccount
+  ])
 
   const confirmTitle = t(
     'components.native-chat.antigravityAuth.confirmTitle',

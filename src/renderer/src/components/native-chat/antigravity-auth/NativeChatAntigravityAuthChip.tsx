@@ -44,7 +44,19 @@ export function NativeChatAntigravityAuthChip({
   const chatMethod = auth.ownLogin ? 'oauth-personal' : method
   const label = antigravityChatAuthMethodLabel(chatMethod, t) ?? ''
   const project = chatMethod === 'agent-platform' ? auth.detection?.adc.project : null
-  const shown = project ? `${label} · ${project}` : label
+  const google = chatMethod === 'oauth-personal' || chatMethod === 'oauth-business'
+  const accounts = google ? auth.detection?.googleAccounts : undefined
+  const changed =
+    accounts?.selectedAccountId && accounts.activeAccountId !== accounts.selectedAccountId
+  const identity = changed
+    ? t('accounts.antigravity.chatAccountChanged', 'Account changed')
+    : (accounts?.currentAccount?.email ??
+      (accounts?.activeAccountId
+        ? t('accounts.antigravity.shortAccountLabel', 'Account {{id}}', {
+            id: accounts.activeAccountId.slice(0, 8)
+          })
+        : null))
+  const shown = identity ?? (project ? `${label} · ${project}` : label)
   // The host's current version; a chat started before an upgrade runs the older one until it restarts.
   const program = auth.agy
     ? antigravityProgramLabel(
@@ -117,6 +129,41 @@ export function NativeChatAntigravityAuthChip({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {accounts && accounts.accounts.length > 0 && auth.selectGoogleAccount ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>
+              {t('accounts.antigravity.googleAccounts', 'Google accounts')}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={changed ? '' : (accounts.activeAccountId ?? '')}>
+              {accounts.accounts.map((account) => (
+                <DropdownMenuRadioItem
+                  key={account.id}
+                  value={account.id}
+                  disabled={auth.switching !== null}
+                  onSelect={() => {
+                    if (account.id !== accounts.selectedAccountId || changed) {
+                      auth.selectGoogleAccount?.(account.id)
+                    }
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {account.email ??
+                      t('accounts.antigravity.shortAccountLabel', 'Account {{id}}', {
+                        id: account.id.slice(0, 8)
+                      })}
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <p className="px-2 py-1.5 text-2xs text-muted-foreground">
+              {t(
+                'accounts.antigravity.switchGoogleRestarts',
+                'Switching restarts Antigravity chats on this host and stops replies in progress.'
+              )}
+            </p>
+          </>
+        ) : null}
         <DropdownMenuSeparator />
         {newChatsDiffer ? (
           <p className="px-2 py-1.5 text-2xs text-muted-foreground">

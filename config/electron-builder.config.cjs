@@ -112,6 +112,20 @@ const isWinHourly = process.env.ORCA_WIN_HOURLY === '1'
 const isWinDaily = process.env.ORCA_WIN_DAILY === '1'
 const isWinAdhoc = process.env.ORCA_WIN_ADHOC === '1'
 const isWinDevChannel = isWinHourly || isWinDaily || isWinAdhoc
+const isWinForkBuild = process.env.ORCA_FORK_WIN_BUILD === '1'
+const forkBuildVersion = isWinForkBuild ? process.env.ORCA_FORK_BUILD_VERSION : undefined
+const forkOwner = process.env.ORCA_FORK_GITHUB_OWNER
+const forkRepo = process.env.ORCA_FORK_GITHUB_REPO
+if (isWinForkBuild) {
+  if (
+    !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-fork\.[1-9]\d*$/.test(forkBuildVersion ?? '')
+  ) {
+    throw new Error('ORCA_FORK_BUILD_VERSION must be a SemVer version ending in -fork.<run number>')
+  }
+  if (!forkOwner || !forkRepo || forkOwner.toLowerCase() === 'stablyai') {
+    throw new Error('Set ORCA_FORK_GITHUB_OWNER and ORCA_FORK_GITHUB_REPO to a non-upstream fork')
+  }
+}
 const isMacRelease = process.env.ORCA_MAC_RELEASE === '1' || isMacHourly || isMacDaily || isMacAdhoc
 const isLinuxArm64Release = process.env.ORCA_LINUX_ARM64_RELEASE === '1'
 const localBuildVersion =
@@ -126,6 +140,7 @@ const devChannelBuildVersion = isHourlyChannel
     : isAdhocChannel
       ? process.env.ORCA_ADHOC_BUILD_VERSION
       : undefined
+const packagedVersion = forkBuildVersion ?? devChannelBuildVersion ?? localBuildVersion
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc/daily from hourly subscribers too.
 const devChannelRepo = isHourlyChannel
   ? 'orca-hourly'
@@ -275,11 +290,7 @@ module.exports = {
   productName: 'Orca',
   protocols: [{ name: 'Orca', schemes: ['orca'] }],
   toolsets: { appimage: '1.0.3' },
-  ...(devChannelBuildVersion
-    ? { extraMetadata: { version: devChannelBuildVersion } }
-    : localBuildVersion
-      ? { extraMetadata: { version: localBuildVersion } }
-      : {}),
+  ...(packagedVersion ? { extraMetadata: { version: packagedVersion } } : {}),
   directories: {
     buildResources: 'resources/build'
   },
@@ -634,11 +645,15 @@ module.exports = {
     // SignPath signs Windows installers after packaging, so set release publisherName explicitly.
     // Unsigned dev channels omit it or updater signature checks reject dev updates and return to stable.
     // Sign hook signs nothing: it relays transient NSIS uninstaller files to CI SignPath; unset relay env leaves local/dev builds inert.
-    signtoolOptions: {
-      sign: signWindowsUninstallerViaSignPath,
-      ...(isWinDevChannel ? {} : { publisherName: 'SignPath Foundation' })
-    },
-    ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {}),
+    ...(isWinForkBuild
+      ? { signExecutable: false, verifyUpdateCodeSignature: false }
+      : {
+          signtoolOptions: {
+            sign: signWindowsUninstallerViaSignPath,
+            ...(isWinDevChannel ? {} : { publisherName: 'SignPath Foundation' })
+          },
+          ...(isWinDevChannel ? { verifyUpdateCodeSignature: false } : {})
+        }),
     extraResources: [
       ...commonExtraResources,
       ...windowsRuntimeResources,
@@ -874,10 +889,10 @@ module.exports = {
   npmRebuild: true,
   publish: {
     provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
+    owner: isWinForkBuild ? forkOwner : 'stablyai',
+    repo: isWinForkBuild ? forkRepo : (devChannelRepo ?? 'orca'),
     // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
-    releaseType: devChannelRepo ? 'prerelease' : 'draft'
+    releaseType: !isWinForkBuild && devChannelRepo ? 'prerelease' : 'draft'
   }
 }
 

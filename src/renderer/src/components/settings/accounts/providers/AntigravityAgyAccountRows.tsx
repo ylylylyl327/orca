@@ -146,7 +146,10 @@ export function AntigravityAgyAccountRows({
     terminalRows.push(
       <AntigravityAccountRow
         key={account.id}
-        title={account.email ?? t('accounts.antigravity.saved', 'Saved Google account')}
+        title={
+          account.email ??
+          `${t('accounts.antigravity.saved', 'Saved Google account')} · ${account.id.slice(0, 8)}`
+        }
         active={active}
         selectDisabled={busy}
         onSelect={() => run('Select', account.id)}

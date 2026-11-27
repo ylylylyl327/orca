@@ -63,6 +63,7 @@ export function acpProcessEnvironment(
 
 export type AcpStructuredLaunch = StructuredAgentCommand & {
   spec: AcpLaunchSpec
+  verifyAccountBeforeTurn?: () => Promise<void>
   antigravityChatAuth?: AntigravityChatAuthConfig
   args: string[]
   cwd: string

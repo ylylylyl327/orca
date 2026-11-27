@@ -10,6 +10,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { writeCredentialFileAtomic } from '../credentials/integration-credential-file'
+import { resetWindowsSecurityLoadForTests } from '../../shared/secure-storage/windows-security-addon'
+import * as nativeLaunch from './native-account-launch'
+import { parseAntigravityNativeCredential } from './native-credential-codec'
+import { simulateAntigravityWindowsCredentialFiles } from './native-account-test-fixtures'
 import {
   AntigravityChatAuthConfigSchema,
   type AntigravityChatAuthConfig
@@ -21,11 +26,14 @@ vi.mock('./antigravity-chat-api-key-store', () => ({ hasAntigravityChatApiKey: a
 
 const { ANTIGRAVITY_LAUNCH_SPEC } = await import('./antigravity-acp-launch-spec')
 const { acpLaunchSpecForAccount } = await import('../acp/launch/acp-launch-command')
-const { antigravityAgyOrcaAccount } = await import('./antigravity-agy-orca-home')
+const { antigravityAgyOrcaAccount, antigravityLegacyOrcaAccount } =
+  await import('./antigravity-agy-orca-home')
 const { AcpListingRefused } = await import('../acp/discovery/acp-listing-account')
 
 const folders: string[] = []
 afterEach(() => {
+  vi.restoreAllMocks()
+  resetWindowsSecurityLoadForTests()
   folders.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true }))
 })
 
@@ -99,23 +107,37 @@ it("refuses a key chat with no key, and doesn't list for it", async () => {
   expect(existsSync(join(home, 'antigravity-acp', 'settings.json'))).toBe(false)
 })
 
-it("gives a Google method agy's login file and every other method none", async () => {
+it('replaces a stale ACP login only with the verified Google account and preserves the legacy token', async () => {
+  simulateAntigravityWindowsCredentialFiles()
   const home = folder()
   const user = folder()
   const login = join(user, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
   mkdirSync(join(user, '.gemini', 'antigravity-cli'), { recursive: true })
-  writeFileSync(login, '{"refresh_token":"r"}')
+  mkdirSync(join(home, 'antigravity-acp'))
+  const current = '{"access_token":"b","refresh_token":"r"}'
+  await writeCredentialFileAtomic(login, Buffer.from(current), undefined, true)
   const copy = join(home, 'antigravity-acp', 'antigravity-oauth-token')
-  const env = { GEMINI_HOME: home, HOME: user, GEMINI_API_KEY: 'k' }
+  const legacy = join(home, 'antigravity-acp', 'acp_token.json')
+  writeFileSync(legacy, '{"access_token":"legacy"}')
+  writeFileSync(copy, '{"access_token":"stale"}')
+  const env = { GEMINI_HOME: home, HOME: user, USERPROFILE: user, GEMINI_API_KEY: 'k' }
   const enterprise = parsed({ method: 'oauth-business', gcpProject: 'p', gcpLocation: 'l' })
-  await antigravityAgyOrcaAccount.prepare!(env, enterprise)
-  expect(readFileSync(copy, 'utf8')).toBe('{"refresh_token":"r"}')
+  const prepare = vi.spyOn(nativeLaunch, 'prepareAntigravityGoogleChat')
+  prepare.mockRejectedValueOnce(new Error('Select a saved Google account'))
+  await expect(antigravityLegacyOrcaAccount.prepare!(env, enterprise)).rejects.toThrow(
+    'Select a saved Google account'
+  )
+  expect(prepare).toHaveBeenLastCalledWith(env, { requireSelection: true })
+  prepare.mockResolvedValue({ ...parseAntigravityNativeCredential(current), storage: 'file' })
+  await antigravityLegacyOrcaAccount.prepare!(env, enterprise)
+  expect(readFileSync(copy, 'utf8')).toBe(current)
   expect(readFileSync(join(home, 'antigravity-acp', 'settings.json'), 'utf8')).toBe(
     '{"auth":{"type":"oauth-business"},"gcp":{"project":"p","location":"l"}}'
   )
   await antigravityAgyOrcaAccount.prepare!(env, { method: 'gemini-api-key' })
   expect(existsSync(copy)).toBe(false)
-  expect(readFileSync(login, 'utf8')).toBe('{"refresh_token":"r"}')
+  expect(readFileSync(login, 'utf8')).toBe(current)
+  expect(readFileSync(legacy, 'utf8')).toBe('{"access_token":"legacy"}')
 })
 
 it("brings the user's ~/.gemini rules and skills to agy's layout in the home", async () => {
@@ -125,7 +147,7 @@ it("brings the user's ~/.gemini rules and skills to agy's layout in the home", a
     mkdirSync(join(user, '.gemini', ...skills, 'mine'), { recursive: true })
   }
   writeFileSync(join(user, '.gemini', 'GEMINI.md'), 'be brief')
-  const env = { GEMINI_HOME: home, HOME: user, GEMINI_API_KEY: 'k' }
+  const env = { GEMINI_HOME: home, HOME: user, USERPROFILE: user, GEMINI_API_KEY: 'k' }
   await antigravityAgyOrcaAccount.prepare!(env, { method: 'gemini-api-key' })
   expect(readFileSync(join(home, 'GEMINI.md'), 'utf8')).toBe('be brief')
   expect(realpathSync(join(home, 'config', 'skills'))).toBe(

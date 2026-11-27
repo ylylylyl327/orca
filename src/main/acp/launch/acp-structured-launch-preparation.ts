@@ -35,6 +35,7 @@ export async function prepareAcpLaunch<
     env: Record<string, string>
     spec: AcpLaunchSpec
     antigravityChatAuth?: AntigravityChatAuthConfig
+    verifyAccountBeforeTurn?: () => Promise<void>
     release?: () => Promise<void>
   }
 >(resolve: () => Promise<Launch>, closedBeforeSpawn: () => void): Promise<Launch> {
@@ -63,10 +64,13 @@ export async function prepareAcpLaunch<
     }
     const { prepare } = spec.account
     if (prepare) {
-      await prepare(launch.env, launch.antigravityChatAuth, closedBeforeSpawn).catch(
+      const verify = await prepare(launch.env, launch.antigravityChatAuth, closedBeforeSpawn).catch(
         preparationFailure
       )
       closedBeforeSpawn()
+      if (verify) {
+        launch.verifyAccountBeforeTurn = verify
+      }
     }
   } catch (error) {
     return failBeforeSpawn(error)

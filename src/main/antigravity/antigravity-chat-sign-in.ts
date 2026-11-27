@@ -32,7 +32,8 @@ export type AntigravityChatSignInHost = {
   agy(signal: AbortSignal): Promise<{ command: string; env: Record<string, string> }>
   /** agy's login changed: whatever vouched for or ran on the previous one reads it again, and an
    *  added account is saved. */
-  signedIn(intent: accountTypes.AntigravityChatSignInIntent): void
+  signedIn(): Promise<void>
+  withLoginMutation(work: () => Promise<void>): Promise<void>
 }
 
 let active: Flow | null = null
@@ -99,12 +100,24 @@ export function startAntigravityChatSignIn(
 async function runFlow(current: Flow, host: AntigravityChatSignInHost): Promise<void> {
   const deadline = setTimeout(() => publish(current, { phase: 'expired' }), FLOW_DEADLINE_MS)
   try {
-    const failure = await logIn(current, host)
-    if (failure === null) {
+    let signedIn = false
+    await host.withLoginMutation(async () => {
+      const failure = await logIn(current, host)
+      current.ended.signal.throwIfAborted()
+      if (failure !== null) {
+        publish(current, { phase: 'failed', error: failure })
+        return
+      }
+      if (current.intent === 'changeAccount' && !current.answered) {
+        throw new Error(
+          'agy reused its current sign-in. Sign in to the other Google account in agy, then save and select it in Settings → Accounts → Antigravity.'
+        )
+      }
+      await host.signedIn()
+      signedIn = true
+    })
+    if (signedIn) {
       publish(current, { phase: 'signedIn' }, 'signedIn')
-      host.signedIn(current.intent)
-    } else if (!current.ended.signal.aborted) {
-      publish(current, { phase: 'failed', error: failure })
     }
   } catch (error) {
     if (!current.ended.signal.aborted) {

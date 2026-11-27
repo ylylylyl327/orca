@@ -46,6 +46,7 @@ export function noteAgyLoginChanged(): void {
   agyLoginGeneration += 1
   // The old login's answer no longer holds; the next check gives the new one.
   lastAgySignIn = null
+  antigravityChatSignIn.set({ ...antigravityChatSignIn.get().value, auth: 'unknown' })
 }
 let lastRunsInOrcaHome = false
 

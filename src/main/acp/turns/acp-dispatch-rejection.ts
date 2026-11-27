@@ -3,6 +3,8 @@ import { agentSessionFailureWords } from '../../../shared/agent-session/failures
 import type { AgentSessionDispatchOutcome } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import { acpAgentName } from '../session/acp-structured-agent-definitions'
 import type { AcpStructuredSession } from '../session/acp-structured-session-contract'
+import { AcpAuthRequiredError } from '../transport/acp-errors'
+import { acpSignInRequiredFailure } from './acp-prompt-failure'
 
 /** Only for a send refused before its prompt was written. */
 export function rejectedAcpDispatch(
@@ -15,4 +17,27 @@ export function rejectedAcpDispatch(
       { surface: 'rejection', agentName: acpAgentName(session.spec.agent) }
     )
   }
+}
+
+export async function verifyAcpDispatchAccount(
+  session: Pick<
+    AcpStructuredSession,
+    'spec' | 'verifyAccountBeforeTurn' | 'closeRequested' | 'journalClosed'
+  >
+): Promise<AgentSessionDispatchOutcome | undefined> {
+  try {
+    await session.verifyAccountBeforeTurn?.()
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'The account could not be verified.'
+    return {
+      state: 'rejected',
+      ...agentSessionFailureWords(
+        acpSignInRequiredFailure(session.spec.dialect, new AcpAuthRequiredError(detail)),
+        { surface: 'rejection', agentName: acpAgentName(session.spec.agent) }
+      )
+    }
+  }
+  return session.closeRequested || session.journalClosed !== null
+    ? rejectedAcpDispatch(session)
+    : undefined
 }

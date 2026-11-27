@@ -25580,6 +25580,13 @@
         "accounts": "accounts"
       },
       "windowsChanged": "The host default account changed. Select a saved account to apply it again.",
+      "chatAccountChanged": "Account changed",
+      "chatGoogleAccount": "Google account for Chat",
+      "googleAccounts": "Google accounts",
+      "identityUnavailable": "Identity unavailable",
+      "shortAccountLabel": "Account {{id}}",
+      "switchGoogleFailed": "Could not switch the Antigravity account.",
+      "switchGoogleRestarts": "Switching restarts Antigravity chats on this host and stops replies in progress.",
       "authMethod": "Sign in with",
       "personal": "Google account",
       "enterprise": "Gemini Enterprise",

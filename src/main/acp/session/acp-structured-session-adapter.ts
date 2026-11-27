@@ -11,7 +11,7 @@ import type {
   StructuredAgentSessionSetOptionInput as SetOptionInput
 } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 
-import { rejectedAcpDispatch } from '../turns/acp-dispatch-rejection'
+import { rejectedAcpDispatch, verifyAcpDispatchAccount } from '../turns/acp-dispatch-rejection'
 import type { AcpStructuredSession } from './acp-structured-session-contract'
 
 import { applyAcpMessageOptions } from '../turns/acp-message-execution-options'
@@ -141,7 +141,6 @@ export class AcpStructuredSessionAdapter implements SessionAdapter {
     signal?.throwIfAborted()
     input.onInputPreparation?.()
     return withAcpModelFallback(session, this.writeBound(session, signal), async (fallback) => {
-      const { command } = fallback
       const optionsApplied = await applyAcpMessageOptions(
         session,
         input.executionOptions,
@@ -150,13 +149,13 @@ export class AcpStructuredSessionAdapter implements SessionAdapter {
           this.children.sessions.get(input.sessionId) === session && session.journalClosed === null,
         signal,
         // The model command would cancel the turn mail joins; the next prompt applies that pick.
-        command && mail && session.turns.steersMail
+        fallback.command && mail && session.turns.steersMail
           ? async (value) => {
               if (!session.turns.running) {
-                await command(value)
+                await fallback.command?.(value)
               }
             }
-          : command
+          : fallback.command
       )
       if (!optionsApplied) {
         return rejectedAcpDispatch(session)
@@ -165,6 +164,10 @@ export class AcpStructuredSessionAdapter implements SessionAdapter {
       // A mode picked before this send must reach the agent before the prompt does.
       await acpPermissionWritesSettled(session)
       input.signal?.throwIfAborted()
+      const refusal = session.verifyAccountBeforeTurn && (await verifyAcpDispatchAccount(session))
+      if (refusal) {
+        return refusal
+      }
       await input.beforeDispatch?.()
       input.signal?.throwIfAborted()
       const commit = fallback.admitting(() =>

@@ -51,27 +51,40 @@ export class AntigravityAccountService {
   ) {}
 
   listAccounts(): Promise<AntigravityAccountState> {
-    return this.serialize(async () => this.state(await this.reconcile()))
+    return this.serialize(async () => this.state(await this.reconcile(undefined, true)))
   }
 
-  addCurrentAccount(): Promise<AntigravityAccountState> {
+  addCurrentAccount(select = false): Promise<AntigravityAccountState> {
     return this.serialize(async () => {
       const { vault, current } = await this.reconcile()
       if (!current) {
         throw new Error('Sign in with agy on this execution host, then save the current account.')
       }
-      if (vault.accounts.some((entry) => this.matches(entry, current))) {
+      const saved = vault.accounts.find((entry) => this.matches(entry, current))
+      if (saved && !select) {
         return this.state({ vault, current })
       }
-      const identity = current.identity ?? (await this.lookupIdentity(current.accessToken))
-      if (!current.identity && (await this.backend.read())?.contents !== current.contents) {
+      const identity =
+        current.identity?.email || saved
+          ? current.identity
+          : await this.lookupIdentity(current.accessToken).catch((error: unknown) => {
+              if (current.identity) {
+                return current.identity
+              }
+              throw error
+            })
+      if (
+        (current.identity && identity && current.identity.subject !== identity.subject) ||
+        (await this.backend.read())?.contents !== current.contents
+      ) {
         throw new Error('The native Antigravity account changed. Save the current account again.')
       }
       const identified = { ...current, identity }
       const latest = await this.store.read()
-      if (!latest.accounts.some((entry) => this.matches(entry, identified))) {
+      let entry = latest.accounts.find((entry) => this.matches(entry, identified))
+      if (!entry && identity) {
         const timestamp = this.now()
-        latest.accounts.push({
+        entry = {
           id: randomUUID(),
           email: identity.email,
           subject: identity.subject,
@@ -79,7 +92,11 @@ export class AntigravityAccountService {
           credentials: current.contents,
           createdAt: timestamp,
           updatedAt: timestamp
-        })
+        }
+        latest.accounts.push(entry)
+      }
+      if (select && entry) {
+        latest.selectedAccountId = entry.id
       }
       this.updateSnapshot(latest, identified)
       await this.store.write(latest)
@@ -141,18 +158,45 @@ export class AntigravityAccountService {
     })
   }
 
-  prepareForLaunch(): Promise<void> {
+  prepareForLaunch(options?: {
+    requireLogin?: boolean
+    requireSelection?: boolean
+    externalAuth?: boolean
+    resolveIdentity?: boolean
+  }): Promise<AntigravityNativeCredential | null> {
     return this.serialize(async () => {
-      const { vault, current } = await this.reconcile()
-      if (!vault.selectedAccountId) {
-        return
-      }
+      const { vault, current } = await this.reconcile(undefined, options?.resolveIdentity)
       const selected = vault.accounts.find((account) => account.id === vault.selectedAccountId)
-      if (!selected || !current || !this.matches(selected, current)) {
+      if (options?.requireSelection && !selected) {
+        throw new Error(
+          'This chat has a legacy Antigravity sign-in. Select a saved Google account in Settings → Accounts → Antigravity to continue.'
+        )
+      }
+      if (selected && options?.externalAuth) {
+        throw new Error(
+          "Antigravity's launch environment overrides the selected Google account. Remove the agy sign-in override and try again."
+        )
+      }
+      if (vault.selectedAccountId && (!selected || !current || !this.matches(selected, current))) {
         throw new Error(
           'The native Antigravity account changed. Select the account again in Accounts before launching agy.'
         )
       }
+      if (options?.requireLogin && !current) {
+        throw new Error(
+          'Sign in with Google in Settings → Accounts → Antigravity before starting Chat.'
+        )
+      }
+      return current && selected?.subject && !current.identity
+        ? {
+            ...current,
+            identity: {
+              issuer: 'https://accounts.google.com',
+              subject: selected.subject,
+              email: selected.email
+            }
+          }
+        : current
     })
   }
 
@@ -163,12 +207,20 @@ export class AntigravityAccountService {
     return matches(account, current, this.backend.parse)
   }
 
-  private async reconcile(selectedId?: string) {
-    const current = await this.rewrittenLogins.identify(
-      await this.backend.read(),
+  private async reconcile(selectedId?: string, includeUnsaved = false) {
+    const native = await this.backend.read()
+    let current = await this.rewrittenLogins.identify(
+      native,
       (await this.store.read()).accounts,
-      (account, login) => this.matches(account, login)
+      (account, login) => this.matches(account, login),
+      includeUnsaved
     )
+    if (current !== native) {
+      const observed = await this.backend.read()
+      if (observed?.contents !== native?.contents) {
+        current = observed
+      }
+    }
     // Re-read after native I/O so a delayed read never restores an older vault.
     const vault = await this.store.read()
     if (selectedId !== undefined) {
@@ -190,11 +242,12 @@ export class AntigravityAccountService {
     current: AntigravityNativeCredential
   ): boolean {
     const account = vault.accounts.find((entry) => this.matches(entry, current))
-    if (!account || account.credentials === current.contents) {
+    const email = current.identity?.email ?? account?.email ?? null
+    if (!account || (account.credentials === current.contents && account.email === email)) {
       return false
     }
     account.credentials = current.contents
-    account.email = current.identity?.email ?? account.email
+    account.email = email
     account.updatedAt = this.now()
     return true
   }
@@ -219,7 +272,7 @@ export class AntigravityAccountService {
       selectedAccountId: vault.selectedAccountId,
       currentAccount: current
         ? {
-            email: current.identity ? current.identity.email : (active?.email ?? null),
+            email: current.identity?.email ?? active?.email ?? null,
             subject,
             authMethod: current.authMethod,
             identityKnown: subject !== null

@@ -124,7 +124,7 @@ export function createAntigravityFileCredentialBackend(
   async function read() {
     try {
       const contents = await readAntigravityCredentialFile(path)
-      return contents === null ? null : parseCredential(contents)
+      return contents === null ? null : { ...parseCredential(contents), storage: 'file' as const }
     } catch {
       throw new Error('The Antigravity execution-host credential file could not be read safely.')
     }

@@ -15,9 +15,6 @@ export async function prepareAcpListingAccount(
   antigravityChatAuth: AntigravityChatAuthConfig | undefined,
   assertCurrent: () => void
 ): Promise<void> {
-  if (!antigravityChatAuth) {
-    return
-  }
   await spec.account
     .prepare?.(env, antigravityChatAuth, assertCurrent, 'listing')
     .catch((error: unknown) => {

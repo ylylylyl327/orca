@@ -22,6 +22,7 @@ import {
   antigravityAgyOrcaAccountHome,
   antigravityLegacyOrcaAccount,
   antigravityOrcaHomeFolder,
+  antigravityAccountRefusal,
   ANTIGRAVITY_AGY_CHAT_HOME_FOLDER
 } from './antigravity-agy-orca-home'
 import {
@@ -33,6 +34,10 @@ import { agentSessionSetupFor } from '../../shared/agent-session/lifecycle/launc
 import { deliverAntigravityInstructions } from '../acp/launch/acp-instructions'
 import { scrubAgyOrcaHomeEnvironment } from './antigravity-agy-orca-home-environment'
 import { ANTIGRAVITY_LAUNCH_GATE } from './antigravity-chat-account'
+import {
+  prepareAntigravityGoogleChat,
+  verifyAntigravityGoogleChatBeforeTurn
+} from './native-account-launch'
 import { discardAgyListingSession } from './agy-listing-session-discard'
 import { AGY_ACP_CLIENT_INFO } from './antigravity-acp-runtime-probe'
 import {
@@ -113,6 +118,18 @@ const ANTIGRAVITY_AGY_LAUNCH_SPEC = {
         throw new Error("this chat runs on the host's agy")
       }
       return env
+    },
+    prepare: async (env, _config, assertCurrent, purpose = 'chat') => {
+      const options = { hostHome: true }
+      const credential = await prepareAntigravityGoogleChat(env, options).catch(
+        (error: unknown) => {
+          throw antigravityAccountRefusal(error, purpose, 'system')
+        }
+      )
+      assertCurrent?.()
+      return purpose === 'chat'
+        ? verifyAntigravityGoogleChatBeforeTurn(env, options, credential)
+        : undefined
     }
   },
   minimumVersions: [ANTIGRAVITY_HOST_ACP_MINIMUM_VERSION],

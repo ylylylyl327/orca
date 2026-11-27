@@ -85,12 +85,12 @@ export abstract class UpdaterBuildSelection extends UpdaterMenuChecks {
     channel: ReleaseChannel,
     options?: ReleaseBuildListOptions
   ): Promise<ReleaseBuild[]> {
-    return this.releaseBuildCache.list(channel, options)
+    return this.isWindowsForkBuild() ? [] : this.releaseBuildCache.list(channel, options)
   }
 
   /** Pin any published channel/tag, including deliberate downgrades. */
   protected async checkForPinnedBuild(channel: ReleaseChannel, tag: string): Promise<void> {
-    if (!app.isPackaged) {
+    if (!this.desktopUpdatesEnabled()) {
       this.sendStatus({ state: 'not-available', userInitiated: true })
       return
     }

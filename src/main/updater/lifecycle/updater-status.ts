@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { loadElectronAutoUpdater, type ElectronAutoUpdater } from '../electron-updater-loader'
 import { statusesEqual } from '../releases/updater-fallback'
 import type { UpdateCheckOptions, UpdateStatus } from '../../../shared/updater/update-status-types'
@@ -5,6 +6,15 @@ import { UpdaterState as BaseUpdaterState } from './updater-state'
 import { isMacInstallerReady } from '../mac-install/updater-mac-install'
 
 export abstract class UpdaterStatus extends BaseUpdaterState {
+  protected isWindowsForkBuild(): boolean {
+    // The packaging mode reserves this suffix so the installed app needs no runtime env override.
+    return process.platform === 'win32' && /^\d+\.\d+\.\d+-fork\.[1-9]\d*$/.test(app.getVersion())
+  }
+
+  protected desktopUpdatesEnabled(): boolean {
+    return app.isPackaged && !this.isWindowsForkBuild()
+  }
+
   protected getAutoUpdater(): ElectronAutoUpdater {
     if (!this.autoUpdater) {
       this.autoUpdater = loadElectronAutoUpdater()

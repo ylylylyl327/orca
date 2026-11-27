@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
@@ -12,7 +12,11 @@ import type {
 import { Button } from '../../../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip'
 import { ManagedRuntimeInstallRow } from '../../../managed-runtime/ManagedRuntimeInstallRow'
-import { antigravityChatSignInRunning } from '@/runtime/provider-accounts/sign-in/antigravity-chat-sign-in-status'
+import {
+  antigravityChatSignInRunning,
+  readAntigravityChatSignInSnapshot,
+  subscribeAntigravityChatSignIns
+} from '@/runtime/provider-accounts/sign-in/antigravity-chat-sign-in-status'
 import { AntigravityChatAuthRows } from '../../../provider-accounts/AntigravityChatAuthRows'
 import { antigravityChatSignInBlocked } from '../../../provider-accounts/antigravity-chat-runtime-sign-in-policy'
 import { useAntigravityChatSignInControls } from '../../../provider-accounts/use-antigravity-chat-sign-in'
@@ -155,14 +159,13 @@ export function AntigravityAccountsSection({
       ? `${chatRuntime.snapshot.state.program}:${chatRuntime.snapshot.state.source}`
       : null
   useOnLaterChange(installKey, reread)
-  // Signing in or adding an account changes agy's login, which the account rows read again.
-  // 'idle' once the status is read is a first value, so the first sign-in after mount re-reads too.
-  const signedInFlow = !signIn.known
-    ? null
-    : signIn.flow?.phase === 'signedIn'
-      ? (signIn.flow.flowId ?? 'another client')
-      : 'idle'
-  useOnLaterChange(signedInFlow, reread)
+  const loginRevision = useSyncExternalStore(subscribeAntigravityChatSignIns, () => {
+    const snapshot = chats ? readAntigravityChatSignInSnapshot(owner) : null
+    return snapshot?.kind === 'known' && !antigravityChatSignInRunning(snapshot.state.flow)
+      ? String(snapshot.state.revision)
+      : null
+  })
+  useOnLaterChange(loginRevision, reread)
   const description = windowsHost
     ? t(
         'accounts.antigravity.descriptionWindows',
@@ -207,7 +210,7 @@ export function AntigravityAccountsSection({
         }
       >
         {chats && chatRuntime.kind === 'active' ? (
-          <AntigravityChatAuthRows owner={owner} onSaved={reread} />
+          <AntigravityChatAuthRows owner={owner} accounts={state} onSaved={reread} />
         ) : null}
         <AntigravityAgyAccountRows
           state={state}

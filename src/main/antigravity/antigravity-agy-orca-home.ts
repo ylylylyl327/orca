@@ -2,6 +2,7 @@
 // settings.json picks the method, so the person's own ~/.gemini login and settings stay untouched.
 
 import { join } from 'node:path'
+import { stat } from 'node:fs/promises'
 import type { AntigravityChatAuthConfig } from '../../shared/agent-accounts/antigravity/antigravity-chat-auth-config'
 import { resolveAntigravityChatAuthConfig } from '../../shared/agent-accounts/antigravity/antigravity-chat-auth-config'
 import {
@@ -21,6 +22,11 @@ import { envHasGeminiApiKey } from './antigravity-chat-credential'
 import { copyAgyLoginIntoOrcaHome } from './agy-login-copy'
 import { ANTIGRAVITY_CHAT_HOME_FOLDER } from './antigravity-chat-home'
 import { writeAntigravityChatSettings } from './antigravity-chat-account'
+import {
+  prepareAntigravityGoogleChat,
+  verifyAntigravityGoogleChatBeforeTurn
+} from './native-account-launch'
+import { agentPlatformCredentialsFile } from './antigravity-agent-platform-project'
 import {
   AGY_HOME_SKILL_FOLDERS,
   antigravityUserHome,
@@ -59,11 +65,16 @@ export function agyOrcaHomeArgs(home: AgentSessionAccountHome): string[] {
 }
 
 // Sign in opens Settings, where the method and key are.
-function refusal(text: string, purpose: 'chat' | 'listing'): Error {
+export function antigravityAccountRefusal(
+  cause: unknown,
+  purpose: 'chat' | 'listing',
+  account: 'managed' | 'system' = 'managed'
+): Error {
+  const text = cause instanceof Error ? cause.message : String(cause)
   if (purpose === 'listing') {
     return new AcpListingRefused(text)
   }
-  const refused = new AgentSessionAcquisitionRefusal(text, 'notSignedIn', 'managed')
+  const refused = new AgentSessionAcquisitionRefusal(text, 'notSignedIn', account)
   const detail = providerDiagnostic(text, 'person')
   return detail ? withProviderDiagnostic(refused, detail) : refused
 }
@@ -92,15 +103,51 @@ function orcaHomeAccount(folderName: string): AcpAccountBinding {
       }
       // Only the final launch env counts: a saved key that didn't decrypt into it leaves agy keyless.
       if (auth.method === 'gemini-api-key' && !envHasGeminiApiKey(env)) {
-        throw refusal(await missingKey(), purpose)
+        throw antigravityAccountRefusal(await missingKey(), purpose)
       }
-      await folder.prepare?.(env)
-      const user = antigravityUserHome(env)
-      await linkAntigravityUserSkills(home, user, process.platform, AGY_HOME_SKILL_FOLDERS)
-      // agy reads the user's rules from its home, as from ~/.gemini.
-      await copyAntigravityUserRules(home, user)
-      await writeAntigravityChatSettings(home, auth, env, assertCurrent)
-      await copyAgyLoginIntoOrcaHome(home, user, isGoogle(auth.method))
+      try {
+        if (
+          auth.method === 'agent-platform' &&
+          !(await stat(agentPlatformCredentialsFile(env)).catch(() => null))?.isFile()
+        ) {
+          throw new Error(
+            'No Google Application Default Credentials were found. Run gcloud auth application-default login and try again.'
+          )
+        }
+        const legacyToken = join(home, ANTIGRAVITY_ACP_HOME, 'acp_token.json')
+        const legacyLogin =
+          folderName === ANTIGRAVITY_CHAT_HOME_FOLDER &&
+          (await stat(legacyToken).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') {
+              throw new Error('The legacy Antigravity sign-in could not be checked.', {
+                cause: error
+              })
+            }
+            return null
+          })) !== null
+        const options = { requireSelection: legacyLogin }
+        const credential = isGoogle(auth.method)
+          ? await prepareAntigravityGoogleChat(env, options)
+          : null
+        assertCurrent?.()
+        await folder.prepare?.(env)
+        const user = antigravityUserHome(env)
+        await linkAntigravityUserSkills(home, user, process.platform, AGY_HOME_SKILL_FOLDERS)
+        await copyAntigravityUserRules(home, user)
+        await writeAntigravityChatSettings(home, auth, env, assertCurrent)
+        await copyAgyLoginIntoOrcaHome(
+          home,
+          user,
+          credential?.storage === 'file' ? credential.contents : null,
+          assertCurrent
+        )
+        return purpose === 'chat'
+          ? verifyAntigravityGoogleChatBeforeTurn(env, options, credential)
+          : undefined
+      } catch (error) {
+        assertCurrent?.()
+        throw antigravityAccountRefusal(error, purpose)
+      }
     }
   }
 }

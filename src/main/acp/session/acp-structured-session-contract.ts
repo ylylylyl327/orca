@@ -18,6 +18,7 @@ export type AcpStructuredSession = {
   fence: number
   acquisitionGeneration: string
   spec: AcpLaunchSpec
+  verifyAccountBeforeTurn?: () => Promise<void>
   /** The session's folder on the agent's host. */
   cwd: string
   /** Session modes this launch reports as Orca's permission modes. */

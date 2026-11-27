@@ -1,5 +1,4 @@
-// What credentials the host's Antigravity chat could use, read from files and caches only: no
-// gcloud, no agy.
+// What credentials the host's Antigravity chat could use, without starting gcloud or agy.
 
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -21,6 +20,9 @@ type DetectSources = {
   apiKeyStatus: () => Promise<AntigravityChatApiKeyStatus>
   /** Whether agy keeps a Google login on this host, which both Google methods use. */
   agyLogin?: (homePath: string) => Promise<boolean>
+  googleAccounts?: (
+    env: Readonly<Record<string, string>>
+  ) => Promise<AntigravityChatAuthDetection['googleAccounts']>
   liveChats: () => number
   /** Already known, never looked up here. */
   agyVersion?: () => string | null
@@ -48,7 +50,10 @@ export async function detectAntigravityChatAuth(
   const [env, key] = await Promise.all([sources.launchEnv(), sources.apiKeyStatus()])
   // Enterprise also needs its license's project, which only Settings knows, so only a Google
   // account reads as ready from the login alone.
-  const personal = await agyLogin(env.HOME ?? env.USERPROFILE ?? homedir())
+  const [personal, googleAccounts] = await Promise.all([
+    agyLogin(env.HOME ?? env.USERPROFILE ?? homedir()),
+    sources.googleAccounts?.(env)
+  ])
   // Only a Google method runs on agy's own login; a key or gcloud chat doesn't need it signed in.
   const google = method === null || method === 'oauth-personal' || method === 'oauth-business'
   const agySignedOut = google ? (sources.agySignedOut?.() ?? null) : null
@@ -59,6 +64,7 @@ export async function detectAntigravityChatAuth(
   return {
     method,
     googleSignIn: { personal, business: false },
+    ...(googleAccounts ? { googleAccounts } : {}),
     apiKey: {
       available: key.saved || key.inEnvironment,
       source: key.saved ? 'saved' : key.inEnvironment ? 'environment' : null

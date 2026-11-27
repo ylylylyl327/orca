@@ -58,3 +58,8 @@ Every change must consider these areas:
 ## Git / GitHub
 
 If changing code around `git`, `gh`, source-control, or review behavior read [`docs/agents-md-refs/git-workflow.md`](./docs/agents-md-refs/git-workflow.md).
+
+## 更新日志
+
+- `2026-11-27 11:42 | Codex | Antigravity 支持手动切换已保存的 Google 账号，显示账号身份，并在 Chat 启动和发送前校验凭据。`
+- `2026-11-27 22:47 | Codex | 新增 fork Windows 无签名安装包工作流，隔离官方桌面更新并保留原应用身份。`

@@ -10,7 +10,12 @@ import {
 import { createEncryptedAntigravityAccountStore } from './native-account-store'
 import { AntigravityAccountService } from './native-account-service'
 import type { AntigravityCredentialIdentity } from './native-credential-codec'
-import { credential, harness, refreshedWithoutIdToken } from './native-account-test-fixtures'
+import {
+  credential,
+  harness,
+  refreshedWithoutIdToken,
+  simulateAntigravityWindowsCredentialFiles
+} from './native-account-test-fixtures'
 import { createAntigravityWindowsCredentialBackend } from './native-windows-credentials'
 import { parseAntigravityWindowsSnapshot } from './native-windows-token-decode'
 import { createFakeWindowsSecurity } from '../../shared/secure-storage/windows-security-addon.test-fixture'
@@ -22,6 +27,7 @@ import {
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'orca-agy-vault-test-'))
+  simulateAntigravityWindowsCredentialFiles()
   setSecretStore({
     isEncryptionAvailable: () => true,
     describeProtectionGap: () => null,
@@ -43,6 +49,39 @@ afterEach(() => {
 })
 
 describe('protected Antigravity account snapshots', () => {
+  it('binds Chat to the manually selected profile and refuses missing or different native credentials', async () => {
+    const h = harness(refreshedWithoutIdToken(1))
+    h.lookupIdentity.mockResolvedValue({
+      issuer: 'https://accounts.google.com',
+      subject: 'a',
+      email: 'a@example.invalid'
+    })
+    const first = await h.service.addCurrentAccount(true)
+    h.setNative(credential('b', 2))
+    const second = await h.service.addCurrentAccount(true)
+    expect(second.accounts.map(({ email }) => email)).toEqual([
+      'a@example.invalid',
+      'b@example.invalid'
+    ])
+    expect(second.selectedAccountId).toBe(second.activeAccountId)
+    const firstId = first.activeAccountId!
+    await h.service.selectAccount(firstId)
+    h.setNative(refreshedWithoutIdToken(3))
+    expect(await h.service.prepareForLaunch({ requireLogin: true })).toMatchObject({
+      identity: { subject: 'a', email: 'a@example.invalid' }
+    })
+    h.setNative(null)
+    await expect(h.service.prepareForLaunch({ requireLogin: true })).rejects.toThrow(
+      'Select the account again'
+    )
+    h.setNative(credential('b', 2))
+    await expect(h.service.prepareForLaunch({ requireLogin: true })).rejects.toThrow(
+      'Select the account again'
+    )
+    expect(h.getNative()).toBe(credential('b', 2))
+    expect((await h.service.listAccounts()).selectedAccountId).toBe(firstId)
+  })
+
   it.skipIf(process.platform === 'win32').each([
     [
       '{"auth_method":"consumer","access_token":"fixture-access","refresh_token":"typed-grant"}',

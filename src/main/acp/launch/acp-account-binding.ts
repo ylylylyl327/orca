@@ -24,7 +24,7 @@ export type AcpAccountBinding = {
     antigravityChatAuth?: AntigravityChatAuthConfig,
     assertCurrent?: () => void,
     purpose?: 'chat' | 'listing'
-  ): Promise<void>
+  ): Promise<void | (() => Promise<void>)>
 }
 
 export function directoryAccountBinding(

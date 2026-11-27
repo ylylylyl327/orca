@@ -156,10 +156,10 @@ export function createAntigravityWindowsCredentialBackend(
       }
       nativeError = error
     }
-    const current = await file.read()
-    if (!current && nativeError) {
+    if (nativeError) {
       throw nativeError
     }
+    const current = await file.read()
     return { current, file: current !== null }
   }
   return {

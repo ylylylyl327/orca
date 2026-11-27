@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import type { AntigravityChatAuthConfig } from '../../agent-accounts/antigravity/antigravity-chat-auth-config'
+import type { AntigravityAccountState } from '../../agent-accounts/antigravity/antigravity-account-types'
 
 export const AntigravityAccountTargetParams = lazyZodSchema(() =>
   z
@@ -54,6 +55,10 @@ export type AntigravityChatAuthDetection = {
   method: AntigravityChatAuthConfig['method'] | null
   /** Saved Google sign-ins of Orca's managed server, one per Google method. */
   googleSignIn: { personal: boolean; business: boolean }
+  googleAccounts?: Pick<
+    AntigravityAccountState,
+    'accounts' | 'activeAccountId' | 'currentAccount' | 'selectedAccountId'
+  >
   /** A pasted key wins over GEMINI_API_KEY, as the chat's launch does. */
   apiKey: { available: boolean; source: 'saved' | 'environment' | null }
   /** Application Default Credentials, with the project the chat would use. */

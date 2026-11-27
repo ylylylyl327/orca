@@ -1,0 +1,75 @@
+name: Fork Windows installer
+
+on:
+  push:
+    branches:
+      - ylylylyl327/antigravity-multi-account
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    if: github.repository == 'ylylylyl327/orca'
+    runs-on: windows-2022
+    timeout-minutes: 50
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_FORK_WIN_BUILD: '1'
+      ORCA_FORK_BUILD_VERSION: 1.4.299-fork.${{ github.run_number }}
+      ORCA_FORK_GITHUB_OWNER: ylylylyl327
+      ORCA_FORK_GITHUB_REPO: orca
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Install desktop dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: ./.github/actions/install-mobile-dependencies
+      - uses: ./.github/actions/prepare-windows-package-rust
+
+      - name: Build desktop
+        run: pnpm run build:desktop:ci
+
+      - name: Package unsigned installer
+        shell: pwsh
+        run: |
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = 'dist/orca-windows-setup.exe'
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw 'Windows installer was not produced'
+          }
+          if ((Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') {
+            throw 'Expected an unsigned installer'
+          }
+          $metadata = Get-Content -Raw -LiteralPath 'dist/win-unpacked/resources/app-update.yml'
+          if ($metadata -notmatch '(?m)^owner: ylylylyl327\s*$' -or $metadata -notmatch '(?m)^repo: orca\s*$') {
+            throw 'Packaged update metadata does not point to the fork'
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orca-windows-setup-antigravity-multi-account
+          path: |
+            dist/orca-windows-setup.exe
+            dist/latest.yml
+          if-no-files-found: error

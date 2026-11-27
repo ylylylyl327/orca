@@ -92,6 +92,7 @@ export type AntigravityNativeCredential = {
   identity: AntigravityCredentialIdentity | null
   accessToken: string
   refreshToken: string | null
+  storage?: 'file'
 }
 
 export function projectAntigravityNativeCredential(

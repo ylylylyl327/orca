@@ -256,6 +256,7 @@ export async function acquireAcpStructuredSession(input: {
     acquisitionGeneration: generation,
     spec,
     cwd: launch.cwd,
+    verifyAccountBeforeTurn: launch.verifyAccountBeforeTurn,
     ...launchPermission,
     connection,
     lane: null,

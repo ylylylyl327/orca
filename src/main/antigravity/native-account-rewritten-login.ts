@@ -6,10 +6,9 @@ import type { StoredAntigravityAccount } from './native-account-store'
 
 type LookupIdentity = (accessToken: string) => Promise<AntigravityCredentialIdentity>
 
-/** agy can rewrite its login with a new refresh token and no id_token (e.g. after a long run), so
- *  no saved snapshot matches it; Google's userinfo names the account so the snapshot can follow. */
+/** Google's userinfo identifies a login agy wrote without an id_token. */
 export class AntigravityRewrittenLoginIdentity {
-  // One lookup per access token, so repeated reads of an unsaved login stay offline.
+  // One lookup per access token.
   private last: {
     accessToken: string
     identity: Promise<AntigravityCredentialIdentity | null>
@@ -20,13 +19,14 @@ export class AntigravityRewrittenLoginIdentity {
   async identify(
     current: AntigravityNativeCredential | null,
     accounts: readonly StoredAntigravityAccount[],
-    matches: (account: StoredAntigravityAccount, current: AntigravityNativeCredential) => boolean
+    matches: (account: StoredAntigravityAccount, current: AntigravityNativeCredential) => boolean,
+    includeUnsaved = false
   ): Promise<AntigravityNativeCredential | null> {
     if (
       !current ||
-      current.identity ||
-      !accounts.some((account) => account.subject) ||
-      accounts.some((account) => matches(account, current))
+      current.identity?.email ||
+      (!includeUnsaved && !accounts.some((account) => account.subject)) ||
+      accounts.some((account) => (account.email || !includeUnsaved) && matches(account, current))
     ) {
       return current
     }
@@ -37,6 +37,8 @@ export class AntigravityRewrittenLoginIdentity {
       }
     }
     const identity = await this.last.identity
-    return identity ? { ...current, identity } : current
+    return identity && (!current.identity || current.identity.subject === identity.subject)
+      ? { ...current, identity }
+      : current
   }
 }

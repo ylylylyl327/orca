@@ -1,4 +1,10 @@
 import { vi } from 'vitest'
+import { statSync, existsSync } from 'node:fs'
+import {
+  createFakeWindowsSecurity,
+  daclFromSddl
+} from '../../shared/secure-storage/windows-security-addon.test-fixture'
+import { setWindowsSecurityForTests } from '../../shared/secure-storage/windows-security-addon'
 import {
   AntigravityAccountService,
   type AntigravityCredentialBackend
@@ -8,6 +14,26 @@ import {
   parseAntigravityNativeCredential,
   type AntigravityCredentialIdentity
 } from './native-credential-codec'
+
+export function simulateAntigravityWindowsCredentialFiles(): void {
+  if (process.platform !== 'win32') {
+    return
+  }
+  const security = createFakeWindowsSecurity()
+  const daclByFile = new Map<bigint, string>()
+  const { createFileWithDacl, readFileWithDacl } = security
+  const fileId = (path: string) => statSync(path, { bigint: true }).ino
+  security.createFileWithDacl = (path, sddl, data, durable) => {
+    createFileWithDacl(path, sddl, data, durable)
+    daclByFile.set(fileId(path), sddl)
+  }
+  security.readFileWithDacl = (path, maxBytes) => {
+    const file = readFileWithDacl(path, maxBytes)
+    const sddl = existsSync(path) ? daclByFile.get(fileId(path)) : undefined
+    return file && sddl ? { ...file, dacl: daclFromSddl(sddl) } : file
+  }
+  setWindowsSecurityForTests(security)
+}
 
 export function credential(subject: string, generation = 1, email = `${subject}@example.invalid`) {
   const claims = {

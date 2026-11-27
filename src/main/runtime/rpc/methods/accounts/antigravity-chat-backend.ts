@@ -2,13 +2,7 @@ import type {
   AntigravityAccountState,
   AntigravityAccountTarget
 } from '../../../../../shared/agent-accounts/antigravity/antigravity-account-types'
-import {
-  forgetAntigravityHostAcpChecks,
-  isAntigravityHostAccountHome,
-  readyAntigravityHostAcpVersion
-} from '../../../../antigravity/antigravity-host-acp'
-import { isAntigravityAgyOrcaAccountHome } from '../../../../antigravity/antigravity-agy-orca-home'
-import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import { readyAntigravityHostAcpVersion } from '../../../../antigravity/antigravity-host-acp'
 import { resolveHostStructuredAgentLaunchEnvironment } from '../../../agent-session/launch/structured-agent-launch-support'
 import { acpHostBackendInput } from '../../../../acp/launch/acp-launch-command'
 import { ANTIGRAVITY_LAUNCH_SPEC } from '../../../../antigravity/antigravity-acp-launch-spec'
@@ -16,11 +10,21 @@ import { getProfileUserDataPath } from '../../../../orca-profiles/profile-storag
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import {
   antigravityAgySignIn,
+  lastAntigravityAgySignedOut,
   savedChatAuthIsPersonal,
   savedChatAuthUsesAgyLogin
 } from '../../../../antigravity/antigravity-chat-route'
 import { withTimeout } from '../../../../../shared/concurrency/promise-timeout-fallback'
 import { antigravityUsesFileStoreAsync } from '../../../../antigravity/native-file-credentials'
+import {
+  antigravityGoogleChatAccountOverridden,
+  antigravityLaunchUsesHostAccount
+} from '../../../../antigravity/native-account-launch'
+import { getAntigravityAccountService } from '../../../../antigravity/native-account-host'
+import { detectAntigravityChatAuth } from '../../../../antigravity/antigravity-chat-auth-detect'
+import { readAntigravityChatAuthConfig } from '../../../../antigravity/antigravity-chat-auth-settings'
+import { readAntigravityChatApiKeyStatus } from '../../../../antigravity/antigravity-chat-api-key'
+import { countStructuredAgentChats } from '../../../agent-session/lifecycle/structured-agent-chat-stop'
 
 const CHAT_BACKEND_WAIT_MS = 1_500
 const LAUNCH_HOME_WAIT_MS = 1_000
@@ -104,26 +108,41 @@ export async function withAntigravityChatBackend(
   }
 }
 
-/** A running `agy acp` may keep the login it started with, so idle chats on agy stop and resume on
- *  the newly selected account at their next send; busy ones keep their turn (#43375). */
-export function restartIdleAgyChats(target: AntigravityAccountTarget): void {
-  if (target.runtime !== 'host') {
-    return
-  }
-  // The cached answer vouched for the previous login.
-  forgetAntigravityHostAcpChecks()
-  const host = getStructuredAgentSessionHost()
-  if (!host) {
-    return
-  }
-  for (const id of host.loadedSessionIds()) {
-    const home =
-      host.sessionAgent(id) === 'antigravity' ? host.childAccountHome(id, true) : undefined
-    // Orca's homes use agy's Google login too (Enterprise, the retired server's chats).
-    if (home && (isAntigravityHostAccountHome(home) || isAntigravityAgyOrcaAccountHome(home))) {
-      void host.releaseIdleSession(id, true).catch((error: unknown) => {
-        console.warn('[antigravity] an idle chat kept the previous account:', error)
-      })
-    }
-  }
+const chatLaunchEnv = (runtime: OrcaRuntimeService) => () =>
+  resolveHostStructuredAgentLaunchEnvironment('antigravity', runtime.requireStore().getSettings())
+
+export const apiKeyStatus = (runtime: OrcaRuntimeService) =>
+  readAntigravityChatApiKeyStatus(chatLaunchEnv(runtime))
+
+export function detectChatAuth(runtime: OrcaRuntimeService) {
+  // One environment read serves the key check and the ADC lookup. It serves the shell capture
+  // chats launch from, refreshed in the background at most every 10s; it waits only for the
+  // first capture after a start, so a GEMINI_API_KEY exported by the profile is seen.
+  const env = chatLaunchEnv(runtime)()
+  const launchEnv = () => env
+  const store = runtime.requireStore()
+  return detectAntigravityChatAuth({
+    config: () => readAntigravityChatAuthConfig(store),
+    launchEnv,
+    apiKeyStatus: () => readAntigravityChatApiKeyStatus(launchEnv),
+    googleAccounts: async (env) => {
+      try {
+        if (await antigravityLaunchUsesHostAccount(env)) {
+          const state = await (
+            await getAntigravityAccountService({ runtime: 'host' })
+          ).listAccounts()
+          return savedChatAuthIsPersonal(store.getSettings().antigravityChatAuth) &&
+            (await antigravityGoogleChatAccountOverridden(env))
+            ? { ...state, activeAccountId: null, currentAccount: null }
+            : state
+        }
+      } catch {
+        // The current identity may be unavailable while the native credential store is locked.
+      }
+      return undefined
+    },
+    liveChats: () => countStructuredAgentChats('antigravity'),
+    agyVersion: readyAntigravityHostAcpVersion,
+    agySignedOut: lastAntigravityAgySignedOut
+  })
 }
